@@ -51,7 +51,7 @@
 </style>
 </head>
 <body>
-  <h1>HumNote M0 스파이크 <small style="color:#6d6d78;font-size:13px">v2</small></h1>
+  <h1>HumNote M0 스파이크 <small style="color:#6d6d78;font-size:13px">v3</small></h1>
   <p class="sub">마이크 캡처와 실시간 피치 검출이 이 기기에서 되는지 확인하는 테스트 페이지입니다.
   녹음은 기기 밖으로 나가지 않습니다.</p>
 
@@ -174,9 +174,10 @@
       var note = HumNotePitch.freqToNote(r.freq);
       recentMidi.push(note.midiFloat);
       if (recentMidi.length > 5) recentMidi.shift();
-      var smooth = HumNotePitch.freqToNote(440 * Math.pow(2, (median(recentMidi) - 69) / 12));
+      var smoothFreq = 440 * Math.pow(2, (median(recentMidi) - 69) / 12);
+      var smooth = HumNotePitch.freqToNote(smoothFreq);
       noteName.textContent = smooth.name;
-      noteDetail.textContent = r.freq.toFixed(1) + ' Hz · ' +
+      noteDetail.textContent = smoothFreq.toFixed(1) + ' Hz · ' +
         (smooth.cents >= 0 ? '+' : '') + smooth.cents + ' cents · 신뢰도 ' +
         Math.round(r.confidence * 100) + '%';
       centsDot.style.left = (50 + Math.max(-50, Math.min(50, smooth.cents))) + '%';
@@ -202,7 +203,7 @@
       '<b>에코 제거</b> ' + show(s.echoCancellation) +
       ' · <b>노이즈 억제</b> ' + show(s.noiseSuppression) +
       ' · <b>자동 게인</b> ' + show(s.autoGainControl) + '<br>' +
-      '<b>출력 지연(baseLatency)</b> ' + show(audioCtx.baseLatency) +
+      '<b>출력 지연(baseLatency)</b> ' + (audioCtx.baseLatency ? audioCtx.baseLatency.toFixed(4) + 's' : '(알 수 없음)') +
       ' · <b>피치 계산 시간</b> 평균 ' + frameMsAvg.toFixed(2) + ' ms/프레임<br>' +
       '<b>브라우저</b> ' + navigator.userAgent;
   }
