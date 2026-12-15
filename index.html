@@ -45,7 +45,7 @@
 </style>
 </head>
 <body>
-  <h1>HumNote <small>M1</small></h1>
+  <h1>HumNote <small>M1.1</small></h1>
   <p class="sub">키를 고르고, 박자에 맞춰 흥얼거리면 MIDI와 WAV로 바꿔드립니다.
   녹음과 변환은 전부 이 기기 안에서 처리됩니다.</p>
 
@@ -102,6 +102,7 @@
       <button id="dlMidi" style="flex:1">MIDI 받기</button>
       <button id="dlWav" style="flex:1">멜로디 WAV</button>
       <button id="dlGuide" style="flex:1">가이드 WAV</button>
+      <button id="copyDiag" style="flex:1">진단 데이터 복사</button>
     </div>
   </div>
 
@@ -109,7 +110,7 @@
   <p class="hint">
     녹음을 누르면 카운트인 1마디(클릭 소리) 뒤에 녹음이 시작됩니다.
     녹음 중에는 박자 점이 깜빡이니 그 박자에 맞춰 흥얼거려 주세요.
-    스피커 소리가 마이크에 섞이지 않도록 녹음 중 클릭은 나지 않습니다.
+    스피커 소리가 마이크에 섞이지 않도록 녹음 중 클릭은 나지 않습니다.<br>인식이 잘되는 요령: 폰을 입 가까이, "음~"보다 "라~"로 또렷하게, 음과 음 사이는 살짝 끊어주세요.
   </p>
 
 <script src="pitch.js"></script>
@@ -398,6 +399,17 @@
     if (!state.notes) return;
     download(HumNoteCore.renderWav(state.notes, state.bpm, {}),
       baseName() + '_melody.wav', 'audio/wav');
+  });
+  $('copyDiag').addEventListener('click', function () {
+    if (!state.frames) return;
+    var diag = {
+      bpm: state.bpm, keyPc: state.keyPc, mode: state.mode, bars: state.bars,
+      notes: (state.rawNotes || []).map(function (n) { return [Math.round(n.start*1000), Math.round(n.end*1000), n.midi]; }),
+      frames: state.frames.map(function (f) { return [Math.round(f.t*1000), f.midiFloat === null ? null : Math.round(f.midiFloat*100)/100, Math.round(f.rms*10000)/10000]; })
+    };
+    navigator.clipboard.writeText(JSON.stringify(diag)).then(function () {
+      $('status').textContent = '진단 데이터를 복사했어요. 채팅에 붙여넣어 주세요.';
+    }).catch(function (e) { $('status').textContent = '복사에 실패했어요: ' + e.message; });
   });
   $('dlGuide').addEventListener('click', function () {
     if (!state.notes) return;

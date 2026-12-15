@@ -25,9 +25,9 @@
     var buf = new Float32Array(opts.window);
     for (var start = 0; start + opts.window <= pcm.length; start += opts.hop) {
       buf.set(pcm.subarray(start, start + opts.window));
-      var r = Pitch.detectPitch(buf, sampleRate);
+      var r = Pitch.detectPitch(buf, sampleRate, { rmsGate: 0.0035 });
       var midiFloat = null;
-      if (r.freq > 0 && r.confidence > 0.55) {
+      if (r.freq > 0 && r.confidence > 0.45) {
         midiFloat = 69 + 12 * Math.log2(r.freq / 440);
       }
       frames.push({
@@ -36,6 +36,26 @@
         rms: r.rms,
         confidence: r.confidence,
       });
+    }
+    // 적응형 노이즈 플로어: 조용한 구간 RMS 분포로 문턱을 정한다
+    var rmsSorted = frames.map(function (f) { return f.rms; }).sort(function (a, b) { return a - b; });
+    var floor = rmsSorted[Math.floor(rmsSorted.length * 0.2)] || 0;
+    var gate = Math.min(0.02, Math.max(0.005, floor * 2.5));
+    frames.forEach(function (f) { if (f.rms < gate) f.midiFloat = null; });
+
+    // 짧은 끊김(3프레임 이하)은 앞뒤 음정으로 메운다 — 숨·자음 구간 보정
+    var i = 0;
+    while (i < frames.length) {
+      if (frames[i].midiFloat !== null) { i++; continue; }
+      var j = i;
+      while (j < frames.length && frames[j].midiFloat === null) j++;
+      if (i > 0 && j < frames.length && j - i <= 3) {
+        var a = frames[i - 1].midiFloat, b = frames[j].midiFloat;
+        for (var k = i; k < j; k++) {
+          frames[k].midiFloat = a + (b - a) * ((k - i + 1) / (j - i + 1));
+        }
+      }
+      i = j;
     }
     return frames;
   }
@@ -60,9 +80,8 @@
   function segmentNotes(frames, options) {
     var opts = Object.assign({
       keyPc: 0, mode: 'major', snap: true,
-      minNoteSec: 0.09,       // 이보다 짧은 노트는 버린다
-      changeSemitones: 0.6,   // 이만큼 벗어나면 새 노트 후보
-      confirmFrames: 3,       // 새 음이 이만큼 유지돼야 확정
+      minNoteSec: 0.07,       // 이보다 짧은 노트는 후처리에서 병합/제거
+      changeSemitones: 0.65,  // 이만큼 벗어나면 새 노트 후보
       restGapSec: 0.12,       // 이만큼 조용하면 노트 종료
     }, options || {});
     if (!frames.length) return [];
@@ -82,6 +101,7 @@
     var cur = null; // {startT, values:[], rmsValues:[], lastVoicedT}
     var pending = null; // {values:[], startT}
     var silenceStart = null;
+    var dipStart = null; // 같은 음 반복 감지용 음량 딥 시작
 
     function closeNote(endT) {
       if (!cur) return;
@@ -109,6 +129,18 @@
         continue;
       }
       silenceStart = null;
+      // 같은 음 반복: 음량이 확 줄었다가 다시 차오르면 새 노트로 분리
+      if (cur && f.t - cur.startT > 0.18 && cur.rmsValues.length > 6) {
+        var medRms = median(cur.rmsValues);
+        if (dipStart === null && f.rms < medRms * 0.35) dipStart = f.t;
+        else if (dipStart !== null && f.rms > medRms * 0.75) {
+          var splitT = dipStart + hopSec;
+          closeNote(splitT);
+          cur = { startT: splitT, values: [m], rmsValues: [f.rms], lastVoicedT: f.t };
+          dipStart = null;
+          continue;
+        } else if (dipStart !== null && f.t - dipStart > 0.25) dipStart = null;
+      }
       if (!cur) {
         cur = { startT: f.t, values: [m], rmsValues: [f.rms], lastVoicedT: f.t };
         continue;
@@ -120,7 +152,9 @@
       } else {
         if (!pending) pending = { values: [m], rmsValues: [f.rms], startT: f.t };
         else { pending.values.push(m); pending.rmsValues.push(f.rms); }
-        if (pending.values.length >= opts.confirmFrames) {
+        var jump = Math.abs(median(pending.values) - curMedian);
+        var need = jump > 2 ? 2 : 4; // 큰 도약은 빨리, 작은 변화는 신중히 확정
+        if (pending.values.length >= need) {
           var pStart = pending.startT;
           var pVals = pending.values, pRms = pending.rmsValues;
           closeNote(pStart);
@@ -130,14 +164,17 @@
     }
     if (cur) closeNote(cur.lastVoicedT + hopSec);
 
-    // 같은 음이 짧은 쉼으로 쪼개졌으면 다시 합친다 (0.15초 미만 간격)
-    var merged = [];
-    notes.forEach(function (n) {
-      var last = merged[merged.length - 1];
-      if (last && last.midi === n.midi && n.start - last.end < 0.15) last.end = n.end;
-      else merged.push(Object.assign({}, n));
-    });
-    return merged;
+    // 짧은 스퓨리어스 노트 제거: 양옆이 같은 음이면 합치고, 아니면 버린다
+    notes = notes.filter(function (n, idx) {
+      if (n.end - n.start >= 0.09) return true;
+      var prev = notes[idx - 1], next = notes[idx + 1];
+      if (prev && next && prev.midi === next.midi) { prev.end = next.end; next._drop = true; }
+      return false;
+    }).filter(function (n) { return !n._drop; });
+
+    // 같은 음 반복을 살리기 위해 사후 병합은 하지 않는다.
+    // (짧은 끊김은 pitchTrack의 갭 메우기와 restGapSec이 이미 흡수한다)
+    return notes;
   }
 
   // 초 단위 노트 → 박자 단위 + 퀀타이즈
