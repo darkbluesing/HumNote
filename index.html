@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>HumNote M0 — 마이크·피치 스파이크</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #101014; color: #f2f2f5;
+    max-width: 560px; margin: 0 auto; padding: 20px 16px 40px;
+  }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .sub { color: #9a9aa5; font-size: 13px; margin-bottom: 20px; line-height: 1.5; }
+  button {
+    font: inherit; border: 0; border-radius: 12px; cursor: pointer;
+    padding: 14px 20px; background: #4f7cff; color: #fff; font-weight: 600;
+  }
+  button:disabled { opacity: .4; cursor: default; }
+  button.secondary { background: #26262e; color: #f2f2f5; padding: 10px 14px; font-weight: 500; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .note-display { text-align: center; padding: 28px 0 8px; }
+  .note-name { font-size: 84px; font-weight: 700; line-height: 1; min-height: 84px; }
+  .note-detail { color: #9a9aa5; font-size: 15px; min-height: 22px; margin-top: 6px; }
+  .cents-bar {
+    position: relative; height: 8px; background: #26262e; border-radius: 4px;
+    margin: 18px 8px 4px;
+  }
+  .cents-bar::after {
+    content: ""; position: absolute; left: 50%; top: -3px; width: 2px; height: 14px;
+    background: #55555f;
+  }
+  .cents-dot {
+    position: absolute; top: -4px; width: 16px; height: 16px; border-radius: 50%;
+    background: #4f7cff; left: 50%; transform: translateX(-50%);
+    transition: left .06s linear;
+  }
+  .cents-labels { display: flex; justify-content: space-between; color: #6d6d78; font-size: 11px; margin: 0 8px 18px; }
+  canvas { width: 100%; display: block; background: #17171d; border-radius: 12px; margin-bottom: 12px; }
+  .meter { height: 10px; background: #26262e; border-radius: 5px; overflow: hidden; margin-bottom: 18px; }
+  .meter-fill { height: 100%; width: 0%; background: #3ecf6e; }
+  .diag {
+    background: #17171d; border-radius: 12px; padding: 14px 16px;
+    font-size: 13px; line-height: 1.9; color: #c9c9d1; word-break: break-all;
+  }
+  .diag b { color: #f2f2f5; }
+  .error { color: #ff7a7a; font-size: 14px; margin-top: 14px; line-height: 1.6; }
+  .hint { color: #9a9aa5; font-size: 13px; line-height: 1.7; margin-top: 18px; }
+</style>
+</head>
+<body>
+  <h1>HumNote M0 스파이크</h1>
+  <p class="sub">마이크 캡처와 실시간 피치 검출이 이 기기에서 되는지 확인하는 테스트 페이지입니다.
+  녹음은 기기 밖으로 나가지 않습니다.</p>
+
+  <div class="row">
+    <button id="startBtn">마이크 시작</button>
+    <button id="stopBtn" class="secondary" disabled>정지</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="secondary" data-tone="261.63">기준음 C4 듣기</button>
+    <button class="secondary" data-tone="440">기준음 A4 듣기</button>
+  </div>
+
+  <div class="note-display">
+    <div class="note-name" id="noteName">—</div>
+    <div class="note-detail" id="noteDetail">마이크를 시작하고 흥얼거려 보세요</div>
+  </div>
+  <div class="cents-bar"><div class="cents-dot" id="centsDot"></div></div>
+  <div class="cents-labels"><span>-50 cents</span><span>정확</span><span>+50 cents</span></div>
+
+  <canvas id="wave" height="90"></canvas>
+  <canvas id="history" height="110"></canvas>
+  <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
+
+  <div class="diag" id="diag">진단 정보가 여기에 표시됩니다.</div>
+  <p class="error" id="error"></p>
+
+  <p class="hint">
+    확인 순서: ① 마이크 시작 → 권한 허용 ② 기준음 버튼을 눌러 스피커 소리를
+    마이크가 잡아 음 이름이 맞게 뜨는지 확인 (C4/A4) ③ 직접 흥얼거리며
+    음 이름이 안정적으로 따라오는지, 조용할 때 표시가 사라지는지 확인.
+    아래 진단 정보(샘플레이트, 에코 제거 설정 등)를 캡처해서 보내주시면 됩니다.
+  </p>
+
+<script src="pitch.js"></script>
+<script>
+(function () {
+  'use strict';
+  var startBtn = document.getElementById('startBtn');
+  var stopBtn = document.getElementById('stopBtn');
+  var noteName = document.getElementById('noteName');
+  var noteDetail = document.getElementById('noteDetail');
+  var centsDot = document.getElementById('centsDot');
+  var meterFill = document.getElementById('meterFill');
+  var diag = document.getElementById('diag');
+  var errorEl = document.getElementById('error');
+  var wave = document.getElementById('wave');
+  var history = document.getElementById('history');
+
+  var audioCtx = null, stream = null, analyser = null, rafId = null;
+  var buffer = new Float32Array(2048);
+  var recentMidi = [];        // 표시 안정화용 중앙값 필터
+  var pitchHistory = [];      // {t, midiFloat|null}
+  var frameMsAvg = 0, frameCount = 0;
+  var lastRun = 0;
+
+  function fitCanvas(c) {
+    var r = c.getBoundingClientRect();
+    c.width = Math.round(r.width * (window.devicePixelRatio || 1));
+  }
+  fitCanvas(wave); fitCanvas(history);
+  window.addEventListener('resize', function () { fitCanvas(wave); fitCanvas(history); });
+
+  function median(arr) {
+    var s = arr.slice().sort(function (a, b) { return a - b; });
+    return s[Math.floor(s.length / 2)];
+  }
+
+  function drawWave() {
+    var ctx = wave.getContext('2d');
+    var w = wave.width, h = wave.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#4f7cff'; ctx.lineWidth = Math.max(1, w / 400);
+    ctx.beginPath();
+    var step = Math.ceil(buffer.length / w);
+    for (var x = 0; x < w; x++) {
+      var v = buffer[x * step] || 0;
+      var y = (0.5 - v * 0.5) * h;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  function drawHistory(now) {
+    var ctx = history.getContext('2d');
+    var w = history.width, h = history.height;
+    ctx.clearRect(0, 0, w, h);
+    // 음정 격자 (C3=48 ~ C6=84)
+    ctx.strokeStyle = '#23232b'; ctx.lineWidth = 1;
+    for (var m = 48; m <= 84; m += 12) {
+      var gy = h - ((m - 45) / 42) * h;
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+    }
+    var span = 5000; // 최근 5초
+    ctx.fillStyle = '#3ecf6e';
+    pitchHistory = pitchHistory.filter(function (p) { return now - p.t < span; });
+    pitchHistory.forEach(function (p) {
+      if (p.midiFloat === null) return;
+      var x = w - ((now - p.t) / span) * w;
+      var y = h - ((p.midiFloat - 45) / 42) * h;
+      ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+    });
+  }
+
+  function loop(now) {
+    rafId = requestAnimationFrame(loop);
+    if (now - lastRun < 33) return; // 약 30fps
+    lastRun = now;
+    analyser.getFloatTimeDomainData(buffer);
+
+    var t0 = performance.now();
+    var r = HumNotePitch.detectPitch(buffer, audioCtx.sampleRate);
+    var dt = performance.now() - t0;
+    frameMsAvg = frameCount === 0 ? dt : frameMsAvg * 0.95 + dt * 0.05;
+    frameCount++;
+
+    meterFill.style.width = Math.min(100, r.rms * 300) + '%';
+    drawWave();
+
+    if (r.freq > 0 && r.confidence > 0.5) {
+      var note = HumNotePitch.freqToNote(r.freq);
+      recentMidi.push(note.midiFloat);
+      if (recentMidi.length > 5) recentMidi.shift();
+      var smooth = HumNotePitch.freqToNote(440 * Math.pow(2, (median(recentMidi) - 69) / 12));
+      noteName.textContent = smooth.name;
+      noteDetail.textContent = r.freq.toFixed(1) + ' Hz · ' +
+        (smooth.cents >= 0 ? '+' : '') + smooth.cents + ' cents · 신뢰도 ' +
+        Math.round(r.confidence * 100) + '%';
+      centsDot.style.left = (50 + Math.max(-50, Math.min(50, smooth.cents))) + '%';
+      pitchHistory.push({ t: now, midiFloat: note.midiFloat });
+    } else {
+      recentMidi = [];
+      noteName.textContent = '—';
+      noteDetail.textContent = '소리가 감지되지 않음';
+      centsDot.style.left = '50%';
+      pitchHistory.push({ t: now, midiFloat: null });
+    }
+    drawHistory(now);
+    if (frameCount % 30 === 0) updateDiag();
+  }
+
+  function updateDiag() {
+    if (!stream) return;
+    var track = stream.getAudioTracks()[0];
+    var s = track && track.getSettings ? track.getSettings() : {};
+    function show(v) { return v === undefined ? '(알 수 없음)' : String(v); }
+    diag.innerHTML =
+      '<b>샘플레이트</b> ' + audioCtx.sampleRate + ' Hz<br>' +
+      '<b>에코 제거</b> ' + show(s.echoCancellation) +
+      ' · <b>노이즈 억제</b> ' + show(s.noiseSuppression) +
+      ' · <b>자동 게인</b> ' + show(s.autoGainControl) + '<br>' +
+      '<b>출력 지연(baseLatency)</b> ' + show(audioCtx.baseLatency) +
+      ' · <b>피치 계산 시간</b> 평균 ' + frameMsAvg.toFixed(2) + ' ms/프레임<br>' +
+      '<b>브라우저</b> ' + navigator.userAgent;
+  }
+
+  startBtn.addEventListener('click', function () {
+    errorEl.textContent = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      errorEl.textContent = '이 브라우저/주소에서는 마이크를 쓸 수 없습니다. HTTPS 주소나 localhost에서 열어주세요.';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    }).then(function (s) {
+      stream = s;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      frameCount = 0; frameMsAvg = 0;
+      updateDiag();
+      rafId = requestAnimationFrame(loop);
+    }).catch(function (e) {
+      errorEl.textContent = '마이크를 열지 못했습니다: ' + e.name + ' — ' + e.message;
+    });
+  });
+
+  stopBtn.addEventListener('click', function () {
+    if (rafId) cancelAnimationFrame(rafId);
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    if (audioCtx) audioCtx.close();
+    stream = null; audioCtx = null;
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    noteName.textContent = '—';
+    noteDetail.textContent = '정지됨';
+    meterFill.style.width = '0%';
+  });
+
+  document.querySelectorAll('[data-tone]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var ctx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (!audioCtx) audioCtx = ctx;
+      if (ctx.state === 'suspended') ctx.resume();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.frequency.value = parseFloat(btn.getAttribute('data-tone'));
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.5);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 1.6);
+    });
+  });
+})();
+</script>
+</body>
+</html>
