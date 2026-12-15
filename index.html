@@ -51,7 +51,7 @@
 </style>
 </head>
 <body>
-  <h1>HumNote M0 스파이크</h1>
+  <h1>HumNote M0 스파이크 <small style="color:#6d6d78;font-size:13px">v2</small></h1>
   <p class="sub">마이크 캡처와 실시간 피치 검출이 이 기기에서 되는지 확인하는 테스트 페이지입니다.
   녹음은 기기 밖으로 나가지 않습니다.</p>
 
@@ -213,12 +213,15 @@
       errorEl.textContent = '이 브라우저/주소에서는 마이크를 쓸 수 없습니다. HTTPS 주소나 localhost에서 열어주세요.';
       return;
     }
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
     navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     }).then(function (s) {
       stream = s;
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (!audioCtx || audioCtx.state === 'closed') {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state !== 'running') audioCtx.resume();
       var source = audioCtx.createMediaStreamSource(stream);
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 2048;
@@ -236,8 +239,7 @@
   stopBtn.addEventListener('click', function () {
     if (rafId) cancelAnimationFrame(rafId);
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-    if (audioCtx) audioCtx.close();
-    stream = null; audioCtx = null;
+    stream = null;
     startBtn.disabled = false;
     stopBtn.disabled = true;
     noteName.textContent = '—';
@@ -245,19 +247,37 @@
     meterFill.style.width = '0%';
   });
 
+  var toneOsc = null, toneBtn = null;
+  function stopTone() {
+    if (toneOsc) { try { toneOsc.stop(); } catch (e) {} toneOsc = null; }
+    if (toneBtn) { toneBtn.textContent = toneBtn.getAttribute('data-label'); toneBtn = null; }
+  }
   document.querySelectorAll('[data-tone]').forEach(function (btn) {
+    btn.setAttribute('data-label', btn.textContent);
     btn.addEventListener('click', function () {
-      var ctx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      if (!audioCtx) audioCtx = ctx;
-      if (ctx.state === 'suspended') ctx.resume();
-      var osc = ctx.createOscillator();
-      var gain = ctx.createGain();
-      osc.frequency.value = parseFloat(btn.getAttribute('data-tone'));
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.05);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.5);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(); osc.stop(ctx.currentTime + 1.6);
+      if (toneBtn === btn) { stopTone(); return; }
+      stopTone();
+      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+      if (!audioCtx || audioCtx.state === 'closed') {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      var ctx = audioCtx;
+      var play = function () {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        var t = ctx.currentTime;
+        osc.frequency.value = parseFloat(btn.getAttribute('data-tone'));
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.18, t + 0.04);
+        gain.gain.setValueAtTime(0.18, t + 2.7);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 3.0);
+        osc.connect(gain).connect(ctx.destination);
+        osc.onended = function () { if (toneOsc === osc) stopTone(); };
+        osc.start(t); osc.stop(t + 3.05);
+        toneOsc = osc; toneBtn = btn;
+        btn.textContent = '재생 중… (다시 누르면 정지)';
+      };
+      if (ctx.state !== 'running') ctx.resume().then(play); else play();
     });
   });
 })();
