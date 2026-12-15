@@ -3,283 +3,407 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>HumNote M0 — 마이크·피치 스파이크</title>
+<title>HumNote — 허밍을 MIDI로</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     background: #101014; color: #f2f2f5;
-    max-width: 560px; margin: 0 auto; padding: 20px 16px 40px;
+    max-width: 560px; margin: 0 auto; padding: 20px 16px 48px;
   }
-  h1 { font-size: 20px; margin-bottom: 4px; }
-  .sub { color: #9a9aa5; font-size: 13px; margin-bottom: 20px; line-height: 1.5; }
+  h1 { font-size: 22px; }
+  h1 small { color: #6d6d78; font-size: 13px; font-weight: 400; }
+  .sub { color: #9a9aa5; font-size: 13px; margin: 4px 0 18px; line-height: 1.5; }
+  .label { color: #9a9aa5; font-size: 12px; margin: 16px 0 8px; }
   button {
     font: inherit; border: 0; border-radius: 12px; cursor: pointer;
-    padding: 14px 20px; background: #4f7cff; color: #fff; font-weight: 600;
+    padding: 12px 16px; background: #26262e; color: #f2f2f5; font-weight: 500;
   }
-  button:disabled { opacity: .4; cursor: default; }
-  button.secondary { background: #26262e; color: #f2f2f5; padding: 10px 14px; font-weight: 500; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .note-display { text-align: center; padding: 28px 0 8px; }
-  .note-name { font-size: 84px; font-weight: 700; line-height: 1; min-height: 84px; }
-  .note-detail { color: #9a9aa5; font-size: 15px; min-height: 22px; margin-top: 6px; }
-  .cents-bar {
-    position: relative; height: 8px; background: #26262e; border-radius: 4px;
-    margin: 18px 8px 4px;
+  button:disabled { opacity: .35; cursor: default; }
+  button.primary { background: #4f7cff; color: #fff; font-weight: 700; padding: 16px 22px; font-size: 17px; }
+  button.recording { background: #e5484d; color: #fff; }
+  button.selected { background: #4f7cff; color: #fff; }
+  .keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .keys button { padding: 12px 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  select {
+    font: inherit; background: #26262e; color: #f2f2f5; border: 0;
+    border-radius: 10px; padding: 10px 12px;
   }
-  .cents-bar::after {
-    content: ""; position: absolute; left: 50%; top: -3px; width: 2px; height: 14px;
-    background: #55555f;
-  }
-  .cents-dot {
-    position: absolute; top: -4px; width: 16px; height: 16px; border-radius: 50%;
-    background: #4f7cff; left: 50%; transform: translateX(-50%);
-    transition: left .06s linear;
-  }
-  .cents-labels { display: flex; justify-content: space-between; color: #6d6d78; font-size: 11px; margin: 0 8px 18px; }
-  canvas { width: 100%; display: block; background: #17171d; border-radius: 12px; margin-bottom: 12px; }
-  .meter { height: 10px; background: #26262e; border-radius: 5px; overflow: hidden; margin-bottom: 18px; }
-  .meter-fill { height: 100%; width: 0%; background: #3ecf6e; }
-  .diag {
-    background: #17171d; border-radius: 12px; padding: 14px 16px;
-    font-size: 13px; line-height: 1.9; color: #c9c9d1; word-break: break-all;
-  }
-  .diag b { color: #f2f2f5; }
-  .error { color: #ff7a7a; font-size: 14px; margin-top: 14px; line-height: 1.6; }
-  .hint { color: #9a9aa5; font-size: 13px; line-height: 1.7; margin-top: 18px; }
+  input[type=range] { flex: 1; accent-color: #4f7cff; }
+  .status { text-align: center; font-size: 17px; font-weight: 600; min-height: 28px; margin: 18px 0 6px; }
+  .pulse { display: flex; justify-content: center; gap: 10px; margin-bottom: 12px; min-height: 14px; }
+  .pulse span { width: 12px; height: 12px; border-radius: 50%; background: #26262e; }
+  .pulse span.on { background: #4f7cff; }
+  canvas { width: 100%; display: block; background: #17171d; border-radius: 12px; margin-bottom: 10px; }
+  .chords { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chords span { background: #1d2a4a; color: #bcd0ff; border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
+  .error { color: #ff7a7a; font-size: 14px; margin-top: 12px; line-height: 1.6; }
+  .hint { color: #9a9aa5; font-size: 13px; line-height: 1.7; margin-top: 20px; }
+  label.toggle { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 </style>
 </head>
 <body>
-  <h1>HumNote M0 스파이크 <small style="color:#6d6d78;font-size:13px">v3</small></h1>
-  <p class="sub">마이크 캡처와 실시간 피치 검출이 이 기기에서 되는지 확인하는 테스트 페이지입니다.
-  녹음은 기기 밖으로 나가지 않습니다.</p>
+  <h1>HumNote <small>M1</small></h1>
+  <p class="sub">키를 고르고, 박자에 맞춰 흥얼거리면 MIDI와 WAV로 바꿔드립니다.
+  녹음과 변환은 전부 이 기기 안에서 처리됩니다.</p>
 
+  <div class="label">키 (누르면 기준 화음이 울립니다)</div>
+  <div class="keys" id="keys"></div>
+  <div class="row" style="margin-top:8px">
+    <button id="modeMajor" class="selected">장조</button>
+    <button id="modeMinor">단조</button>
+    <button id="scaleBtn">스케일 듣기</button>
+  </div>
+
+  <div class="label">BPM <span id="bpmVal">100</span></div>
   <div class="row">
-    <button id="startBtn">마이크 시작</button>
-    <button id="stopBtn" class="secondary" disabled>정지</button>
-  </div>
-  <div class="row" style="margin-top:10px">
-    <button class="secondary" data-tone="261.63">기준음 C4 듣기</button>
-    <button class="secondary" data-tone="440">기준음 A4 듣기</button>
+    <input type="range" id="bpm" min="50" max="180" value="100">
+    <select id="bars">
+      <option value="4">4마디</option>
+      <option value="8" selected>8마디</option>
+      <option value="16">16마디</option>
+    </select>
   </div>
 
-  <div class="note-display">
-    <div class="note-name" id="noteName">—</div>
-    <div class="note-detail" id="noteDetail">마이크를 시작하고 흥얼거려 보세요</div>
+  <div class="status" id="status">준비되면 녹음을 눌러주세요</div>
+  <div class="pulse" id="pulse"><span></span><span></span><span></span><span></span></div>
+  <div class="row" style="justify-content:center">
+    <button id="recordBtn" class="primary">● 녹음</button>
   </div>
-  <div class="cents-bar"><div class="cents-dot" id="centsDot"></div></div>
-  <div class="cents-labels"><span>-50 cents</span><span>정확</span><span>+50 cents</span></div>
 
-  <canvas id="wave" height="90"></canvas>
-  <canvas id="history" height="110"></canvas>
-  <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
+  <div id="result" hidden>
+    <div class="label">변환 결과 <span id="noteCount"></span></div>
+    <canvas id="roll" height="180"></canvas>
+    <div class="label">마디별 코드 제안</div>
+    <div class="chords" id="chords"></div>
 
-  <div class="diag" id="diag">진단 정보가 여기에 표시됩니다.</div>
+    <div class="label">퀀타이즈</div>
+    <div class="row">
+      <select id="grid">
+        <option value="1">4분음표</option>
+        <option value="0.5" selected>8분음표</option>
+        <option value="0.25">16분음표</option>
+        <option value="0.333333">셋잇단</option>
+      </select>
+      <input type="range" id="strength" min="0" max="100" value="100">
+      <span id="strengthVal">100%</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="toggle"><input type="checkbox" id="snap" checked> 스케일 스냅</label>
+    </div>
+
+    <div class="row" style="margin-top:18px">
+      <button id="playBtn" class="primary" style="flex:1">▶ 피아노로 듣기</button>
+      <button id="playGuideBtn" style="flex:1">▶ 코드 반주와 듣기</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="dlMidi" style="flex:1">MIDI 받기</button>
+      <button id="dlWav" style="flex:1">멜로디 WAV</button>
+      <button id="dlGuide" style="flex:1">가이드 WAV</button>
+    </div>
+  </div>
+
   <p class="error" id="error"></p>
-
   <p class="hint">
-    확인 순서: ① 마이크 시작 → 권한 허용 ② 기준음 버튼을 눌러 스피커 소리를
-    마이크가 잡아 음 이름이 맞게 뜨는지 확인 (C4/A4) ③ 직접 흥얼거리며
-    음 이름이 안정적으로 따라오는지, 조용할 때 표시가 사라지는지 확인.
-    아래 진단 정보(샘플레이트, 에코 제거 설정 등)를 캡처해서 보내주시면 됩니다.
+    녹음을 누르면 카운트인 1마디(클릭 소리) 뒤에 녹음이 시작됩니다.
+    녹음 중에는 박자 점이 깜빡이니 그 박자에 맞춰 흥얼거려 주세요.
+    스피커 소리가 마이크에 섞이지 않도록 녹음 중 클릭은 나지 않습니다.
   </p>
 
 <script src="pitch.js"></script>
+<script src="core.js"></script>
 <script>
 (function () {
   'use strict';
-  var startBtn = document.getElementById('startBtn');
-  var stopBtn = document.getElementById('stopBtn');
-  var noteName = document.getElementById('noteName');
-  var noteDetail = document.getElementById('noteDetail');
-  var centsDot = document.getElementById('centsDot');
-  var meterFill = document.getElementById('meterFill');
-  var diag = document.getElementById('diag');
-  var errorEl = document.getElementById('error');
-  var wave = document.getElementById('wave');
-  var history = document.getElementById('history');
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY_NAMES = HumNoteCore.NOTE_NAMES;
+  var state = {
+    keyPc: 0, mode: 'major', bpm: 100, bars: 8, beatsPerBar: 4,
+    frames: null, rawNotes: null, notes: null, chords: null,
+    audioCtx: null, stream: null, recording: false,
+  };
 
-  var audioCtx = null, stream = null, analyser = null, rafId = null;
-  var buffer = new Float32Array(2048);
-  var recentMidi = [];        // 표시 안정화용 중앙값 필터
-  var pitchHistory = [];      // {t, midiFloat|null}
-  var frameMsAvg = 0, frameCount = 0;
-  var lastRun = 0;
-
-  function fitCanvas(c) {
-    var r = c.getBoundingClientRect();
-    c.width = Math.round(r.width * (window.devicePixelRatio || 1));
+  var keysEl = $('keys');
+  KEY_NAMES.forEach(function (name, pc) {
+    var b = document.createElement('button');
+    b.textContent = name;
+    if (pc === 0) b.className = 'selected';
+    b.addEventListener('click', function () {
+      state.keyPc = pc;
+      keysEl.querySelectorAll('button').forEach(function (x) { x.classList.remove('selected'); });
+      b.classList.add('selected');
+      playChord(referenceChord());
+      reprocess();
+    });
+    keysEl.appendChild(b);
+  });
+  $('modeMajor').addEventListener('click', function () { setMode('major'); });
+  $('modeMinor').addEventListener('click', function () { setMode('minor'); });
+  function setMode(m) {
+    state.mode = m;
+    $('modeMajor').classList.toggle('selected', m === 'major');
+    $('modeMinor').classList.toggle('selected', m === 'minor');
+    playChord(referenceChord());
+    reprocess();
   }
-  fitCanvas(wave); fitCanvas(history);
-  window.addEventListener('resize', function () { fitCanvas(wave); fitCanvas(history); });
-
-  function median(arr) {
-    var s = arr.slice().sort(function (a, b) { return a - b; });
-    return s[Math.floor(s.length / 2)];
+  function referenceChord() {
+    var root = 60 + state.keyPc;
+    return [root, root + (state.mode === 'major' ? 4 : 3), root + 7];
   }
+  $('scaleBtn').addEventListener('click', function () {
+    var scale = state.mode === 'major' ? [0,2,4,5,7,9,11,12] : [0,2,3,5,7,8,10,12];
+    var ctx = ensureCtx();
+    scale.forEach(function (d, i) {
+      playTone(60 + state.keyPc + d, ctx.currentTime + i * 0.32, 0.5, 0.16);
+    });
+  });
+  $('bpm').addEventListener('input', function () {
+    state.bpm = parseInt(this.value, 10);
+    $('bpmVal').textContent = state.bpm;
+  });
+  $('bars').addEventListener('change', function () { state.bars = parseInt(this.value, 10); });
 
-  function drawWave() {
-    var ctx = wave.getContext('2d');
-    var w = wave.width, h = wave.height;
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = '#4f7cff'; ctx.lineWidth = Math.max(1, w / 400);
-    ctx.beginPath();
-    var step = Math.ceil(buffer.length / w);
-    for (var x = 0; x < w; x++) {
-      var v = buffer[x * step] || 0;
-      var y = (0.5 - v * 0.5) * h;
-      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  function ensureCtx() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+    if (!state.audioCtx || state.audioCtx.state === 'closed') {
+      state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     }
-    ctx.stroke();
+    if (state.audioCtx.state !== 'running') state.audioCtx.resume();
+    return state.audioCtx;
   }
-
-  function drawHistory(now) {
-    var ctx = history.getContext('2d');
-    var w = history.width, h = history.height;
-    ctx.clearRect(0, 0, w, h);
-    // 음정 격자 (C3=48 ~ C6=84)
-    ctx.strokeStyle = '#23232b'; ctx.lineWidth = 1;
-    for (var m = 48; m <= 84; m += 12) {
-      var gy = h - ((m - 45) / 42) * h;
-      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
-    }
-    var span = 5000; // 최근 5초
-    ctx.fillStyle = '#3ecf6e';
-    pitchHistory = pitchHistory.filter(function (p) { return now - p.t < span; });
-    pitchHistory.forEach(function (p) {
-      if (p.midiFloat === null) return;
-      var x = w - ((now - p.t) / span) * w;
-      var y = h - ((p.midiFloat - 45) / 42) * h;
-      ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+  function playTone(midi, when, dur, gainVal) {
+    var ctx = ensureCtx();
+    var freq = 440 * Math.pow(2, (midi - 69) / 12);
+    [1, 0.5, 0.25].forEach(function (h, idx) {
+      var osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.value = freq * (idx + 1);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(gainVal * h, when + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(when); osc.stop(when + dur + 0.05);
     });
   }
-
-  function loop(now) {
-    rafId = requestAnimationFrame(loop);
-    if (now - lastRun < 33) return; // 약 30fps
-    lastRun = now;
-    analyser.getFloatTimeDomainData(buffer);
-
-    var t0 = performance.now();
-    var r = HumNotePitch.detectPitch(buffer, audioCtx.sampleRate);
-    var dt = performance.now() - t0;
-    frameMsAvg = frameCount === 0 ? dt : frameMsAvg * 0.95 + dt * 0.05;
-    frameCount++;
-
-    meterFill.style.width = Math.min(100, r.rms * 300) + '%';
-    drawWave();
-
-    if (r.freq > 0 && r.confidence > 0.5) {
-      var note = HumNotePitch.freqToNote(r.freq);
-      recentMidi.push(note.midiFloat);
-      if (recentMidi.length > 5) recentMidi.shift();
-      var smoothFreq = 440 * Math.pow(2, (median(recentMidi) - 69) / 12);
-      var smooth = HumNotePitch.freqToNote(smoothFreq);
-      noteName.textContent = smooth.name;
-      noteDetail.textContent = smoothFreq.toFixed(1) + ' Hz · ' +
-        (smooth.cents >= 0 ? '+' : '') + smooth.cents + ' cents · 신뢰도 ' +
-        Math.round(r.confidence * 100) + '%';
-      centsDot.style.left = (50 + Math.max(-50, Math.min(50, smooth.cents))) + '%';
-      pitchHistory.push({ t: now, midiFloat: note.midiFloat });
-    } else {
-      recentMidi = [];
-      noteName.textContent = '—';
-      noteDetail.textContent = '소리가 감지되지 않음';
-      centsDot.style.left = '50%';
-      pitchHistory.push({ t: now, midiFloat: null });
-    }
-    drawHistory(now);
-    if (frameCount % 30 === 0) updateDiag();
+  function playChord(midis) {
+    var ctx = ensureCtx();
+    midis.forEach(function (m) { playTone(m, ctx.currentTime, 1.6, 0.12); });
+  }
+  function click(when, accent) {
+    var ctx = ensureCtx();
+    var osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.frequency.value = accent ? 1568 : 1046;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(0.2, when + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.07);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(when); osc.stop(when + 0.09);
   }
 
-  function updateDiag() {
-    if (!stream) return;
-    var track = stream.getAudioTracks()[0];
-    var s = track && track.getSettings ? track.getSettings() : {};
-    function show(v) { return v === undefined ? '(알 수 없음)' : String(v); }
-    diag.innerHTML =
-      '<b>샘플레이트</b> ' + audioCtx.sampleRate + ' Hz<br>' +
-      '<b>에코 제거</b> ' + show(s.echoCancellation) +
-      ' · <b>노이즈 억제</b> ' + show(s.noiseSuppression) +
-      ' · <b>자동 게인</b> ' + show(s.autoGainControl) + '<br>' +
-      '<b>출력 지연(baseLatency)</b> ' + (audioCtx.baseLatency ? audioCtx.baseLatency.toFixed(4) + 's' : '(알 수 없음)') +
-      ' · <b>피치 계산 시간</b> 평균 ' + frameMsAvg.toFixed(2) + ' ms/프레임<br>' +
-      '<b>브라우저</b> ' + navigator.userAgent;
-  }
-
-  startBtn.addEventListener('click', function () {
-    errorEl.textContent = '';
+  $('recordBtn').addEventListener('click', function () {
+    if (state.recording) return;
+    $('error').textContent = '';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      errorEl.textContent = '이 브라우저/주소에서는 마이크를 쓸 수 없습니다. HTTPS 주소나 localhost에서 열어주세요.';
+      $('error').textContent = '이 브라우저/주소에서는 마이크를 쓸 수 없습니다. HTTPS 주소에서 열어주세요.';
       return;
     }
-    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+    var ctx = ensureCtx();
     navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-    }).then(function (s) {
-      stream = s;
-      if (!audioCtx || audioCtx.state === 'closed') {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state !== 'running') audioCtx.resume();
-      var source = audioCtx.createMediaStreamSource(stream);
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 2048;
-      source.connect(analyser);
-      startBtn.disabled = true;
-      stopBtn.disabled = false;
-      frameCount = 0; frameMsAvg = 0;
-      updateDiag();
-      rafId = requestAnimationFrame(loop);
+    }).then(function (stream) {
+      return ctx.audioWorklet.addModule('worklet.js').then(function () { return stream; });
+    }).then(function (stream) {
+      startRecording(stream);
     }).catch(function (e) {
-      errorEl.textContent = '마이크를 열지 못했습니다: ' + e.name + ' — ' + e.message;
+      $('error').textContent = '마이크를 열지 못했습니다: ' + e.name + ' — ' + e.message;
     });
   });
 
-  stopBtn.addEventListener('click', function () {
-    if (rafId) cancelAnimationFrame(rafId);
-    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-    stream = null;
-    startBtn.disabled = false;
-    stopBtn.disabled = true;
-    noteName.textContent = '—';
-    noteDetail.textContent = '정지됨';
-    meterFill.style.width = '0%';
-  });
+  function startRecording(stream) {
+    var ctx = ensureCtx();
+    state.stream = stream;
+    state.recording = true;
+    var btn = $('recordBtn');
+    btn.disabled = true;
+    btn.classList.add('recording');
+    var source = ctx.createMediaStreamSource(stream);
+    var capture = new AudioWorkletNode(ctx, 'humnote-capture');
+    var chunks = [];
+    capture.port.onmessage = function (e) { chunks.push(e.data); };
+    source.connect(capture);
 
-  var toneOsc = null, toneBtn = null;
-  function stopTone() {
-    if (toneOsc) { try { toneOsc.stop(); } catch (e) {} toneOsc = null; }
-    if (toneBtn) { toneBtn.textContent = toneBtn.getAttribute('data-label'); toneBtn = null; }
-  }
-  document.querySelectorAll('[data-tone]').forEach(function (btn) {
-    btn.setAttribute('data-label', btn.textContent);
-    btn.addEventListener('click', function () {
-      if (toneBtn === btn) { stopTone(); return; }
-      stopTone();
-      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
-      if (!audioCtx || audioCtx.state === 'closed') {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    var secPerBeat = 60 / state.bpm;
+    var countInBeats = state.beatsPerBar;
+    var totalBeats = countInBeats + state.bars * state.beatsPerBar;
+    var t0 = ctx.currentTime + 0.15;
+    var recordStartCtx = t0 + countInBeats * secPerBeat;
+    for (var b = 0; b < countInBeats; b++) click(t0 + b * secPerBeat, b === 0);
+
+    var pulseEls = $('pulse').children;
+    var timer = setInterval(function () {
+      var now = ctx.currentTime;
+      var beatFloat = (now - t0) / secPerBeat;
+      if (beatFloat < 0) { $('status').textContent = '준비…'; return; }
+      var beat = Math.floor(beatFloat);
+      if (beat < countInBeats) {
+        $('status').textContent = '카운트인 ' + (countInBeats - beat);
+      } else if (beat < totalBeats) {
+        var bar = Math.floor((beat - countInBeats) / state.beatsPerBar) + 1;
+        $('status').textContent = '녹음 중 — ' + bar + ' / ' + state.bars + ' 마디';
+        btn.textContent = '● 녹음 중';
       }
-      var ctx = audioCtx;
-      var play = function () {
-        var osc = ctx.createOscillator();
-        var gain = ctx.createGain();
-        var t = ctx.currentTime;
-        osc.frequency.value = parseFloat(btn.getAttribute('data-tone'));
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.18, t + 0.04);
-        gain.gain.setValueAtTime(0.18, t + 2.7);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 3.0);
-        osc.connect(gain).connect(ctx.destination);
-        osc.onended = function () { if (toneOsc === osc) stopTone(); };
-        osc.start(t); osc.stop(t + 3.05);
-        toneOsc = osc; toneBtn = btn;
-        btn.textContent = '재생 중… (다시 누르면 정지)';
-      };
-      if (ctx.state !== 'running') ctx.resume().then(play); else play();
+      for (var i = 0; i < pulseEls.length; i++) {
+        pulseEls[i].classList.toggle('on', i === (beat % state.beatsPerBar));
+      }
+      if (now >= t0 + totalBeats * secPerBeat + 0.1) {
+        clearInterval(timer);
+        finishRecording(chunks, recordStartCtx);
+      }
+    }, 50);
+  }
+
+  function finishRecording(chunks, recordStartCtx) {
+    var ctx = ensureCtx();
+    if (state.stream) state.stream.getTracks().forEach(function (t) { t.stop(); });
+    state.recording = false;
+    var btn = $('recordBtn');
+    btn.disabled = false;
+    btn.classList.remove('recording');
+    btn.textContent = '● 다시 녹음';
+    $('status').textContent = '변환 중…';
+    $('pulse').querySelectorAll('span').forEach(function (s) { s.classList.remove('on'); });
+
+    var sampleRate = ctx.sampleRate;
+    var startFrame = Math.round(recordStartCtx * sampleRate);
+    var totalSamples = Math.ceil(state.bars * state.beatsPerBar * (60 / state.bpm) * sampleRate);
+    var pcm = new Float32Array(totalSamples);
+    chunks.forEach(function (c) {
+      var offset = c.frame - startFrame;
+      for (var i = 0; i < c.samples.length; i++) {
+        var idx = offset + i;
+        if (idx >= 0 && idx < totalSamples) pcm[idx] = c.samples[i];
+      }
     });
+
+    setTimeout(function () {
+      state.frames = HumNoteCore.pitchTrack(pcm, sampleRate);
+      reprocess();
+      $('status').textContent = state.notes && state.notes.length
+        ? '변환 완료 — 들어보고 내보내세요'
+        : '노트를 찾지 못했어요. 조금 크게 흥얼거려 보세요';
+    }, 30);
+  }
+
+  function reprocess() {
+    if (!state.frames) return;
+    state.rawNotes = HumNoteCore.segmentNotes(state.frames, {
+      keyPc: state.keyPc, mode: state.mode, snap: $('snap').checked,
+    });
+    state.notes = HumNoteCore.quantizeNotes(state.rawNotes, state.bpm,
+      parseFloat($('grid').value), parseInt($('strength').value, 10) / 100);
+    state.chords = HumNoteCore.suggestChords(
+      state.notes, state.keyPc, state.mode, state.beatsPerBar, state.bars);
+    $('result').hidden = false;
+    $('noteCount').textContent = '(' + state.notes.length + '개 노트)';
+    $('chords').innerHTML = state.chords.map(function (c) {
+      return '<span>' + c.name + '</span>';
+    }).join('');
+    drawRoll();
+  }
+  $('grid').addEventListener('change', reprocess);
+  $('strength').addEventListener('input', function () {
+    $('strengthVal').textContent = this.value + '%';
+    reprocess();
+  });
+  $('snap').addEventListener('change', reprocess);
+
+  function drawRoll() {
+    var canvas = $('roll');
+    var dpr = window.devicePixelRatio || 1;
+    var w = canvas.getBoundingClientRect().width;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(180 * dpr);
+    var ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    var H = 180;
+    var totalBeats = state.bars * state.beatsPerBar;
+    var midis = state.notes.map(function (n) { return n.midi; });
+    var lo = Math.min.apply(null, midis.concat([60])) - 2;
+    var hi = Math.max.apply(null, midis.concat([72])) + 2;
+    function x(beat) { return (beat / totalBeats) * w; }
+    function y(midi) { return H - ((midi - lo + 1) / (hi - lo + 1)) * H; }
+    ctx.strokeStyle = '#23232b';
+    for (var bar = 0; bar <= state.bars; bar++) {
+      ctx.beginPath(); ctx.moveTo(x(bar * state.beatsPerBar), 0);
+      ctx.lineTo(x(bar * state.beatsPerBar), H); ctx.stroke();
+    }
+    ctx.fillStyle = '#4f7cff';
+    var noteH = Math.max(6, H / (hi - lo + 1) - 2);
+    state.notes.forEach(function (n) {
+      var nx = x(n.startBeat), nw = Math.max(4, x(n.endBeat) - nx - 1);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(nx, y(n.midi) - noteH / 2, nw, noteH, 3);
+      else ctx.rect(nx, y(n.midi) - noteH / 2, nw, noteH);
+      ctx.fill();
+    });
+  }
+
+  function playNotes(withChords) {
+    if (!state.notes) return;
+    var ctx = ensureCtx();
+    var secPerBeat = 60 / state.bpm;
+    var t0 = ctx.currentTime + 0.1;
+    if (withChords) {
+      state.chords.forEach(function (c) {
+        var root = 48 + c.rootPc;
+        var third = c.quality === 'maj' ? 4 : 3;
+        var fifth = c.quality === 'dim' ? 6 : 7;
+        [0, third, fifth].forEach(function (iv) {
+          playTone(root + iv, t0 + c.bar * state.beatsPerBar * secPerBeat,
+            state.beatsPerBar * secPerBeat, 0.07);
+        });
+      });
+    }
+    state.notes.forEach(function (n) {
+      playTone(n.midi, t0 + n.startBeat * secPerBeat,
+        (n.endBeat - n.startBeat) * secPerBeat + 0.2, 0.16);
+    });
+  }
+  $('playBtn').addEventListener('click', function () { playNotes(false); });
+  $('playGuideBtn').addEventListener('click', function () { playNotes(true); });
+
+  function download(bytes, filename, mime) {
+    var file = new File([bytes], filename, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).catch(function () {});
+      return;
+    }
+    var url = URL.createObjectURL(file);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+  function baseName() {
+    return 'humnote_' + KEY_NAMES[state.keyPc].replace('#', 's') +
+      (state.mode === 'minor' ? 'm' : '') + '_' + state.bpm + 'bpm';
+  }
+  $('dlMidi').addEventListener('click', function () {
+    if (!state.notes) return;
+    download(HumNoteCore.writeMidi(state.notes, state.bpm, state.beatsPerBar),
+      baseName() + '.mid', 'audio/midi');
+  });
+  $('dlWav').addEventListener('click', function () {
+    if (!state.notes) return;
+    download(HumNoteCore.renderWav(state.notes, state.bpm, {}),
+      baseName() + '_melody.wav', 'audio/wav');
+  });
+  $('dlGuide').addEventListener('click', function () {
+    if (!state.notes) return;
+    download(HumNoteCore.renderWav(state.notes, state.bpm,
+      { chords: state.chords, beatsPerBar: state.beatsPerBar }),
+      baseName() + '_guide.wav', 'audio/wav');
   });
 })();
 </script>
